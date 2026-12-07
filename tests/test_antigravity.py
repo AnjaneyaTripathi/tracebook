@@ -226,3 +226,25 @@ def test_antigravity_subagent_resolution(tmp_path: Path, monkeypatch: object) ->
     assert session_ev.data["parent_native_id"] == parent_id
     assert session_ev.data["subagent_role"] == "Auditor"
     assert session_ev.data["is_subagent"] is True
+
+
+def test_antigravity_model_names() -> None:
+    adapter = AntigravityAdapter()
+    state: dict[str, object] = {"session_id": "s", "session_emitted": True, "cwd": "/w"}
+
+    def model(record: dict[str, object]) -> object:
+        events = adapter.parse_record(record, state)
+        return next(e for e in events if e.kind == "model_call").data["model"]
+
+    def select(old: str, new: str) -> None:
+        content = f"<USER_SETTINGS_CHANGE>\nThe user changed setting `Model Selection` from {old} to {new}. No need to comment.\n</USER_SETTINGS_CHANGE>"
+        list(adapter.parse_record({"type": "USER_INPUT", "content": content}, state))
+
+    call: dict[str, object] = {"type": "PLANNER_RESPONSE", "input_tokens": 1}
+    assert model(call) is None
+    select("None", "Gemini 3.8 Flash (High)")
+    assert model(call) == "gemini-3.8-flash-high"
+    select("Gemini 3.8 Flash (High)", "Claude Sonnet 5.5 (Medium)")
+    assert model(call) == "claude-sonnet-5-5-medium"
+    assert model({**call, "model": "gemini-4-neon-medium"}) == "gemini-4-neon-medium"
+    assert model(call) == "gemini-4-neon-medium"

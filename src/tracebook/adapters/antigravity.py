@@ -9,6 +9,14 @@ from tracebook.adapters.base import Adapter, tool_input, tool_kind
 from tracebook.model import Capabilities, Event, Json, Source, number, text_content
 
 
+def model_slug(name: str) -> str:
+    """Map a settings display name onto the id format of the record `model` field."""
+    slug = re.sub(r"[\s()]+", "-", name.strip().lower()).strip("-")
+    if slug.startswith("claude-"):
+        slug = slug.replace(".", "-")
+    return slug
+
+
 class AntigravityAdapter(Adapter):
     id = "antigravity"
     display_name = "Antigravity"
@@ -182,9 +190,12 @@ class AntigravityAdapter(Adapter):
                 if end > start:
                     prompt = content[start:end].strip()
             if "<USER_SETTINGS_CHANGE>" in content:
-                match = re.search(r"Model Selection` from \S+ to ([^.\n]+)", content)
+                # Names contain dots ("3.8"), so only a sentence-ending dot terminates.
+                match = re.search(
+                    r"Model Selection` from .+? to (.+?)(?=\.\s|\.?<|\.?$)", content, re.M
+                )
                 if match:
-                    state["model"] = match.group(1).strip()
+                    state["model"] = model_slug(match.group(1))
             yield self.event(
                 record,
                 state,
@@ -199,6 +210,8 @@ class AntigravityAdapter(Adapter):
             inp = record.get("input_tokens")
             out = record.get("output_tokens")
             cache = record.get("cache_read_tokens")
+            if record.get("model"):
+                state["model"] = str(record["model"])
             if inp is not None or out is not None:
                 yield self.event(
                     record,
@@ -206,7 +219,7 @@ class AntigravityAdapter(Adapter):
                     "model_call",
                     f"call-{step_index}",
                     {
-                        "model": state.get("model", "Gemini 3.8 Flash (High)"),
+                        "model": state.get("model"),
                         "response": text_content(record.get("content")),
                         "input_uncached": number(inp),
                         "input_cache_read": number(cache),
